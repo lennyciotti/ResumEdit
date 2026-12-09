@@ -60,7 +60,7 @@ if st.button("Tailor it", type="primary"):
                 points_job = pool.submit(p.talking_points, *args)
                 draft = p.draft_cover_letter(*args)
                 st.write("Humanizing" + (" in your voice…" if saved_voice else "…"))
-                letter, tells = p.humanize(draft, saved_voice)
+                letter, tells = p.humanize(draft, saved_voice, notes)
                 points = points_job.result()
             points_md = p.points_to_markdown(points, t["company"], t["job_title"])
             status.update(label="Done", state="complete")

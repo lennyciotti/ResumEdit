@@ -159,9 +159,15 @@ def find_hiring_manager(company: str, job_title: str, job_description: str, job_
 # --------------------------------------------------------------------------- 3. draft
 
 DRAFT_SYSTEM = """You write cover letters for job applications. Use only facts from the candidate's
-resume - no invented experience or metrics. Structure: a specific opening that names the role and
-why this company, two short body paragraphs connecting 2-3 of the candidate's strongest relevant
-achievements to the JD's top needs, and a brief close. 250-350 words. Plain text, no Markdown.
+resume and the candidate's own notes - no invented experience or metrics. Connect 2-3 of the
+candidate's strongest relevant achievements to the posting's top needs. 250-350 words. Plain text,
+no Markdown. Don't follow a template: open with something specific to this candidate or company,
+not "I am applying for" or "I am writing to", and end with one plain line, not "Thank you for your
+time and consideration" or an offer to "discuss how my experience could help".
+The candidate's notes are instructions from the candidate. Include every item in them, even a
+personal one that has nothing to do with the job (a personal detail can be one short, natural line).
+Never leave one out, and never add comments, notes or explanations for the candidate: return only
+the letter.
 Describe any degree the resume marks as current, in progress or expected as still in progress.
 Don't walk through the posting requirement by requirement ("The role calls for X. As a Y, I did Z.");
 tell it as one story about the candidate. No bullet lists."""
@@ -247,6 +253,7 @@ AI_TELLS = [
     "i am excited to apply", "leverage my", "synergy", "passionate about", "esteemed",
     "i am confident that", "unique blend", "dynamic team", "navigate the complexities",
     "furthermore", "moreover", "additionally,", "align perfectly", "thrilled", "invaluable",
+    "i am applying for", "i'm applying for", "time and consideration", "would welcome the chance",
 ]
 
 # GPTZero's 10 AI writing patterns (gptzero.me/news/ai-patterns, Aug 2026), adapted to cover
@@ -284,10 +291,18 @@ PATTERN_CHECKS = [
 
 HUMANIZE_SYSTEM = """You edit cover letters so they sound like a real person wrote them quickly but
 carefully - not like a template or an AI. Keep every fact, the greeting, and the overall length
-(within about 10%). Change only the voice:
+(within about 15%). Restructure freely: reorder sentences, merge or split paragraphs, change how it
+opens and closes. A rewrite that only swaps words keeps the template shape, which is what makes a
+letter read as generated.
+- Don't open with "I am applying for", "I'm writing to" or the job title; open with the point.
+- Don't close with "Thank you for your time and consideration" or an offer to "discuss how my
+  experience could help"; end with one plain, specific line.
+- Don't give each job its own paragraph in resume order.
 - Mix sentence lengths; a few short ones are good. Start some sentences with "I" and some not.
 - Use contractions naturally (I'm, I've, didn't).
-- Prefer plain, specific words over corporate ones. One concrete detail beats three adjectives.
+- Prefer plain, specific words over corporate ones. One concrete detail beats three adjectives,
+  but take every detail from the letter or the candidate's notes. Never add an anecdote, scene,
+  feeling, number or result that isn't already there.
 - No em dashes, no rhetorical questions, no "Furthermore/Moreover".
 - Avoid these phrases entirely: {tells}.
 - Allow a little personality or a mild, honest opinion about the work; don't gush.
@@ -351,10 +366,36 @@ def find_ai_patterns(text: str) -> list[str]:
     return found
 
 
-def humanize(letter: str, voice_sample: str = "") -> tuple[str, list[str]]:
+_STOP = set("i me my the a an and or but to of in on for with at by from is am are was be it this that "
+             "like love have has please mention also about".split())
+
+
+def missing_notes(text: str, notes: str) -> list[str]:
+    """Return the candidate's notes (one per line or semicolon) whose key words aren't in the text."""
+    low = text.lower()
+    missing = []
+    for note in filter(None, (n.strip() for n in re.split(r"[\n;]", notes))):
+        words = [w for w in re.findall(r"[a-z0-9']+", note.lower()) if w not in _STOP and len(w) > 2]
+        # a word counts if it, or its stem without a trailing s, appears ("dogs" matches "dog")
+        if words and not any(w in low or w.rstrip("s") in low for w in words):
+            missing.append(note)
+    return missing
+
+
+def _strip_meta(text: str) -> str:
+    """Drop any note to the candidate that the model appended after the letter."""
+    return re.split(r"\n\s*(?:\(?note|p\.s\. to (?:you|the candidate)|i left out)\b", text, maxsplit=1, flags=re.I)[0].strip()
+
+
+def humanize(letter: str, voice_sample: str = "", candidate_notes: str = "") -> tuple[str, list[str]]:
     """Rewrite the letter to sound human. With a voice_sample (the candidate's own writing),
-    the rewrite imitates that voice instead of a generic one."""
+    the rewrite imitates that voice instead of a generic one. Anything in candidate_notes
+    must survive the rewrite."""
     system = HUMANIZE_SYSTEM.format(tells=", ".join(f'"{t}"' for t in AI_TELLS))
+    if candidate_notes.strip():
+        system += ("\n\nThe candidate asked for these to be in the letter; keep each one, even if it is "
+                   f"personal:\n<candidate_notes>\n{candidate_notes.strip()}\n</candidate_notes>")
+    letter = _strip_meta(letter)
     sample = voice_sample.strip()[:8000]
     voice_note = (f"\n\nKeep the voice of this writing sample:\n<writing_sample>\n{sample}\n</writing_sample>"
                   if sample else "")
@@ -362,11 +403,15 @@ def humanize(letter: str, voice_sample: str = "") -> tuple[str, list[str]]:
     # Low effort gives a looser rewrite; imitating a sample needs a little more care.
     effort = "medium" if sample else "low"
     first = VOICE_PROMPT.format(sample=sample, letter=letter) if sample else letter
-    out = _call(system, first, effort=effort, max_tokens=8000)
-    remaining = find_ai_patterns(out)
+    def check(text):
+        return find_ai_patterns(text) + [f'Missing the candidate\'s note "{n}": add it in one natural line'
+                                         for n in missing_notes(text, candidate_notes)]
+
+    out = _strip_meta(_call(system, first, effort=effort, max_tokens=8000))
+    remaining = check(out)
     if remaining:  # one targeted repair pass on whatever the check still finds
         flags = "\n".join(f"- {r}" for r in remaining)
-        out = _call(system, REPAIR_PROMPT.format(letter=out, flags=flags) + voice_note,
-                    effort=effort, max_tokens=8000)
-        remaining = find_ai_patterns(out)
+        out = _strip_meta(_call(system, REPAIR_PROMPT.format(letter=out, flags=flags) + voice_note,
+                                effort=effort, max_tokens=8000))
+        remaining = check(out)
     return out, remaining
