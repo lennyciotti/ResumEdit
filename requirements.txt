@@ -1,0 +1,4 @@
+anthropic>=1.7.0
+streamlit
+pypdf
+python-docx
