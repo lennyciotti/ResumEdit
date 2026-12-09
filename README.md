@@ -2,7 +2,7 @@
 
 An AI tool that edits your resume and tailors it to the job description, then helps you with the cover letter. It runs on Claude.
 
-**New here?** Read the [user guide and project overview (PDF)](docs/ResumEdit_Guide.pdf).
+**New here?** Read the [user guide and project overview](https://claude.ai/artifact/G3m7QqsrfpCUZwGN4vbcvn).
 
 Paste a job description and upload your resume (PDF, Word or text). The app:
 
