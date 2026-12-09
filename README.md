@@ -1,6 +1,6 @@
 # ResumEdit
 
-Tailor your resume to a job posting and get help with the cover letter, using Claude.
+An AI tool that edits your resume and tailors it to the job description, then helps you with the cover letter. It runs on Claude.
 
 Paste a job description and upload your resume (PDF, Word or text). The app:
 
