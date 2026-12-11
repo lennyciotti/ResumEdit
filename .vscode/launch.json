@@ -5,6 +5,7 @@
       "name": "Resume Tailor",
       "type": "debugpy",
       "request": "launch",
+      "python": "${workspaceFolder}/.venv/bin/python",
       "module": "streamlit",
       "args": ["run", "app.py"],
       "envFile": "${workspaceFolder}/.env"
